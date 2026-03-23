@@ -1,0 +1,630 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <title>SMP BANK · ระบบจัดการหนี้</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0-beta3/css/all.min.css">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Kanit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <script src="database.js"></script>
+    <style>
+        * { font-family: 'Kanit', sans-serif; }
+        body {
+            background-color: #f4f9ff;
+            background-image: linear-gradient(to right, #cbdff2 1px, transparent 1px),
+                              linear-gradient(to bottom, #cbdff2 1px, transparent 1px);
+            background-size: 24px 24px;
+        }
+        .card-paper { background: rgba(255,255,255,0.95); border-radius: 28px; box-shadow: 0 8px 20px rgba(0,0,0,0.05); }
+        .debt-block { background: white; border-left: 6px solid #7aa9dd; border-radius: 20px; }
+        .pending-badge { background: #fff3e0; color: #e67e22; font-size: 0.7rem; padding: 2px 8px; border-radius: 20px; }
+        .fab-add { position: fixed; bottom: 24px; right: 20px; background: #2c7da0; color: white; width: 60px; height: 60px; border-radius: 999px; display: flex; align-items: center; justify-content: center; box-shadow: 0 6px 14px rgba(0,0,0,0.2); z-index: 30; cursor: pointer; }
+        .fab-add:active { transform: scale(0.92); }
+        .back-button { background: white; width: 44px; height: 44px; border-radius: 40px; display: inline-flex; align-items: center; justify-content: center; box-shadow: 0 2px 6px rgba(0,0,0,0.05); cursor: pointer; }
+        .friend-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 1rem; }
+        .modal-mask { background-color: rgba(0,0,0,0.5); backdrop-filter: blur(4px); }
+        .toast-notification { position: fixed; bottom: 100px; left: 50%; transform: translateX(-50%); background: #1f2937; color: white; padding: 10px 20px; border-radius: 40px; z-index: 100; font-size: 14px; white-space: nowrap; pointer-events: none; }
+        @keyframes fadeOut { 0% { opacity: 1; } 70% { opacity: 1; } 100% { opacity: 0; visibility: hidden; } }
+        .animate-toast { animation: fadeOut 2s ease forwards; }
+        button:active { transform: scale(0.97); }
+        .date-text { font-size: 0.7rem; color: #8b9dc3; }
+        .loading-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.5); display: flex; align-items: center; justify-content: center; z-index: 200; }
+    </style>
+</head>
+<body class="pb-28 antialiased">
+
+    <div id="app" class="max-w-lg mx-auto px-4 py-5 relative">
+        <div id="memberListView">
+            <div class="flex justify-between items-center mb-5 pt-2">
+                <h1 class="text-2xl font-semibold text-slate-700"><i class="fas fa-book text-sky-500 mr-2"></i>SMP BANK</h1>
+                <button id="adminBtn" class="text-xs bg-gray-200 px-3 py-1 rounded-full">📊 DB</button>
+            </div>
+            <div id="membersGrid" class="friend-grid"></div>
+            <div class="text-center text-slate-400 text-sm mt-8" id="emptyMembersMsg">+ เพิ่มสมาชิกด้วยปุ่มมุมขวาล่าง</div>
+        </div>
+
+        <div id="detailView" class="hidden">
+            <div class="flex items-center gap-3 mb-4 sticky top-0 bg-[#f4f9ff]/95 backdrop-blur-sm py-2 z-10">
+                <button id="backToMembersBtn" class="back-button"><i class="fas fa-arrow-left"></i></button>
+                <h2 class="text-xl font-bold flex-1 truncate" id="detailMemberName">-</h2>
+                <div id="detailTotalDebt" class="bg-white px-3 py-1.5 rounded-full text-sm font-semibold">รวม 0 บาท</div>
+            </div>
+            <div class="card-paper p-5 mb-5 flex flex-col items-center">
+                <img id="detailAvatar" class="w-24 h-24 rounded-full object-cover border-4 border-white shadow-md" src="">
+                <div class="mt-2 text-lg font-semibold" id="detailNameLabel"></div>
+                <div id="detailQrCode" class="mt-2 p-2 bg-white rounded-xl shadow-sm"></div>
+            </div>
+            <div id="debtBlocksContainer" class="space-y-4"></div>
+            <div class="mt-6 flex gap-3 justify-center">
+                <button id="addDebtForOthersBtn" class="bg-indigo-100 hover:bg-indigo-200 text-indigo-700 font-medium py-2.5 px-5 rounded-full flex items-center gap-2"><i class="fas fa-plus-circle"></i> เพิ่มหนี้ให้คนอื่น</button>
+                <button id="viewHistoryBtn" class="bg-gray-100 hover:bg-gray-200 text-gray-700 font-medium py-2.5 px-5 rounded-full flex items-center gap-2"><i class="fas fa-history"></i> ประวัติ</button>
+            </div>
+        </div>
+
+        <div id="paymentView" class="hidden">
+            <div class="flex items-center gap-3 mb-5">
+                <button id="backFromPaymentBtn" class="back-button"><i class="fas fa-arrow-left"></i></button>
+                <h2 class="text-xl font-bold">ชำระหนี้</h2>
+            </div>
+            <div class="card-paper p-6 text-center">
+                <div class="text-2xl font-bold text-slate-800" id="paymentAmount">0</div>
+                <div class="text-sm text-slate-500 mt-1" id="paymentDebtInfo"></div>
+                <div class="my-4 p-3 bg-slate-50 rounded-xl">
+                    <p class="text-sm font-medium mb-2">สแกน QR เพื่อโอนเงิน</p>
+                    <div id="qrcodeContainer" class="flex justify-center"></div>
+                </div>
+                <div class="border-t pt-4">
+                    <label class="block text-sm font-medium mb-2"><i class="fas fa-image mr-1"></i> แนบสลิป</label>
+                    <input type="file" id="slipUpload" accept="image/*" class="w-full text-sm border rounded-xl p-2">
+                    <div id="slipPreview" class="mt-3 hidden"><img id="slipPreviewImg" class="max-h-32 mx-auto rounded-lg"></div>
+                    <button id="confirmPaymentBtn" class="mt-4 w-full bg-emerald-500 text-white py-3 rounded-xl font-semibold">ยืนยันการชำระเงิน</button>
+                </div>
+            </div>
+        </div>
+
+        <div id="historyView" class="hidden">
+            <div class="flex items-center gap-3 mb-5">
+                <button id="backFromHistoryBtn" class="back-button"><i class="fas fa-arrow-left"></i></button>
+                <h2 class="text-xl font-bold">ประวัติการจ่ายเงิน</h2>
+            </div>
+            <div id="historyList" class="space-y-3"></div>
+        </div>
+
+        <button id="fabAddMember" class="fab-add"><i class="fas fa-user-plus text-2xl"></i></button>
+    </div>
+
+    <!-- Modals -->
+    <div id="addMemberModal" class="fixed inset-0 flex items-center justify-center z-50 hidden modal-mask">
+        <div class="bg-white rounded-2xl w-96 max-w-[90%] p-6">
+            <h3 class="text-lg font-bold mb-3">➕ เพิ่มสมาชิก</h3>
+            <input type="text" id="newMemberName" placeholder="ชื่อสมาชิก" class="w-full border rounded-xl px-4 py-2 mb-3">
+            <input type="file" id="memberQrUpload" accept="image/*" class="w-full text-sm border rounded-xl p-2">
+            <div id="qrPreview" class="hidden mt-2 text-center"><img id="qrPreviewImg" class="max-h-20 mx-auto"></div>
+            <div class="flex justify-end gap-2 mt-4">
+                <button id="closeMemberModalBtn" class="px-4 py-2 text-slate-500">ยกเลิก</button>
+                <button id="confirmAddMemberBtn" class="bg-sky-500 text-white px-5 py-2 rounded-xl">เพิ่ม</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="addDebtModal" class="fixed inset-0 flex items-center justify-center z-50 hidden modal-mask">
+        <div class="bg-white rounded-2xl w-96 max-w-[90%] p-6">
+            <h3 class="text-lg font-bold mb-3">💰 เพิ่มหนี้ให้คนอื่น</h3>
+            <select id="debtReceiverSelect" class="w-full border rounded-xl px-4 py-2 mb-3"></select>
+            <input type="text" id="debtTitle" placeholder="ชื่อรายการ" class="w-full border rounded-xl px-4 py-2 mb-3">
+            <input type="number" id="debtAmount" placeholder="จำนวนเงิน" class="w-full border rounded-xl px-4 py-2 mb-3">
+            <div class="flex justify-end gap-2">
+                <button id="closeDebtModalBtn" class="px-4 py-2 text-slate-500">ยกเลิก</button>
+                <button id="confirmAddDebtBtn" class="bg-emerald-500 text-white px-5 py-2 rounded-xl">เพิ่มหนี้</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="adminModal" class="fixed inset-0 flex items-center justify-center z-50 hidden modal-mask">
+        <div class="bg-white rounded-2xl w-full max-w-2xl max-h-[90vh] overflow-auto p-6 m-4">
+            <h2 class="text-xl font-bold mb-4">📊 ผู้ดูแลระบบ - ฐานข้อมูล</h2>
+            <div class="mb-4">
+                <h3 class="font-semibold">📁 สมาชิก</h3>
+                <pre id="adminMembers" class="bg-gray-100 p-2 text-xs overflow-auto max-h-40 rounded"></pre>
+            </div>
+            <div class="mb-4">
+                <h3 class="font-semibold">💸 หนี้ทั้งหมด</h3>
+                <pre id="adminDebts" class="bg-gray-100 p-2 text-xs overflow-auto max-h-40 rounded"></pre>
+            </div>
+            <div class="mb-4">
+                <h3 class="font-semibold">📜 ประวัติการจ่าย</h3>
+                <pre id="adminPayments" class="bg-gray-100 p-2 text-xs overflow-auto max-h-40 rounded"></pre>
+            </div>
+            <div class="flex gap-2">
+                <button id="exportDataBtn" class="bg-green-500 text-white px-4 py-2 rounded-xl">📥 Export JSON</button>
+                <button id="resetDataBtn" class="bg-red-500 text-white px-4 py-2 rounded-xl">🗑️ รีเซ็ตข้อมูล</button>
+                <button id="closeAdminBtn" class="bg-gray-500 text-white px-4 py-2 rounded-xl">ปิด</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let currentMemberId = null;
+        let pendingPayment = null;
+
+        function showToast(msg) {
+            const toast = document.createElement('div');
+            toast.className = 'toast-notification animate-toast';
+            toast.innerText = msg;
+            document.body.appendChild(toast);
+            setTimeout(() => toast.remove(), 2000);
+        }
+
+        function showLoading() {
+            let loading = document.getElementById('loadingOverlay');
+            if (!loading) {
+                loading = document.createElement('div');
+                loading.id = 'loadingOverlay';
+                loading.className = 'loading-overlay';
+                loading.innerHTML = '<div class="bg-white p-4 rounded-xl"><i class="fas fa-spinner fa-spin text-2xl"></i><p class="mt-2">กำลังดำเนินการ...</p></div>';
+                document.body.appendChild(loading);
+            }
+            loading.classList.remove('hidden');
+        }
+
+        function hideLoading() {
+            const loading = document.getElementById('loadingOverlay');
+            if (loading) loading.classList.add('hidden');
+        }
+
+        async function renderMemberList() {
+            const members = await dbManager.getAllMembers();
+            const grid = document.getElementById('membersGrid');
+            const emptyMsg = document.getElementById('emptyMembersMsg');
+            
+            if (!members.length) {
+                grid.innerHTML = '';
+                emptyMsg.classList.remove('hidden');
+                return;
+            }
+            emptyMsg.classList.add('hidden');
+            
+            grid.innerHTML = members.map(m => `
+                <div class="card-paper p-3 pb-4 cursor-pointer hover:shadow-md transition bg-white/90" data-id="${m.id}">
+                    <div class="flex justify-center mb-2"><img src="https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(m.name)}&backgroundColor=7aa9dd&fontWeight=600" class="w-20 h-20 rounded-full"></div>
+                    <div class="text-center font-medium truncate">${escapeHtml(m.name)}</div>
+                </div>
+            `).join('');
+            
+            document.querySelectorAll('[data-id]').forEach(el => {
+                el.addEventListener('click', () => showDetailView(el.getAttribute('data-id')));
+            });
+        }
+
+        async function showDetailView(memberId) {
+            const member = await dbManager.getMemberById(memberId);
+            if (!member) return;
+            currentMemberId = memberId;
+            
+            const summary = await dbManager.getMemberSummary(memberId);
+            document.getElementById('detailMemberName').innerText = member.name;
+            document.getElementById('detailNameLabel').innerText = member.name;
+            document.getElementById('detailAvatar').src = `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(member.name)}&backgroundColor=7aa9dd&fontWeight=600`;
+            document.getElementById('detailTotalDebt').innerHTML = `รวม ${summary.totalDebt.toLocaleString()} ฿`;
+            
+            const qrContainer = document.getElementById('detailQrCode');
+            qrContainer.innerHTML = '';
+            if (member.qrCodeData) {
+                const img = document.createElement('img');
+                img.src = member.qrCodeData;
+                img.className = 'w-32 h-32 object-contain mx-auto';
+                qrContainer.appendChild(img);
+            } else {
+                qrContainer.innerHTML = '<div class="text-xs text-slate-400">ไม่มี QR</div>';
+            }
+            
+            const pendingDebts = await dbManager.getDebtsByStatus('pending');
+            const memberPending = pendingDebts.filter(d => d.debtorId === memberId);
+            const confirmedDebts = await dbManager.getDebtsByStatus('confirmed');
+            const memberConfirmed = confirmedDebts.filter(d => d.debtorId === memberId);
+            
+            const groups = new Map();
+            memberConfirmed.forEach(d => {
+                if (!groups.has(d.creditorName)) groups.set(d.creditorName, []);
+                groups.get(d.creditorName).push(d);
+            });
+            
+            let html = '';
+            if (memberPending.length) {
+                html += `<div class="debt-block p-4 bg-amber-50/60 border-l-amber-400 mb-4">
+                    <div class="font-bold text-amber-700 mb-2">⏳ รอยืนยัน (${memberPending.length})</div>`;
+                memberPending.forEach(d => {
+                    html += `<div class="flex justify-between items-center bg-white p-3 rounded-xl mb-2">
+                        <div><div class="font-medium">${escapeHtml(d.title)}</div><div class="text-sm">${d.amount.toLocaleString()} บาท · ${escapeHtml(d.creditorName)}</div></div>
+                        <button class="confirm-debt-btn bg-emerald-100 px-3 py-1 rounded-full" data-id="${d.id}">ยืนยัน</button>
+                    </div>`;
+                });
+                html += `</div>`;
+            }
+            
+            if (groups.size === 0 && memberPending.length === 0) {
+                html += `<div class="card-paper p-6 text-center text-slate-400">✨ ไม่มีหนี้คงค้าง</div>`;
+            } else {
+                for (let [creditor, debts] of groups) {
+                    const total = debts.reduce((s, d) => s + d.amount, 0);
+                    html += `<div class="debt-block p-4 mb-4">
+                        <div class="flex justify-between items-center border-b pb-2 mb-3">
+                            <span class="font-bold"><i class="fas fa-user-circle text-sky-500"></i> ${escapeHtml(creditor)}</span>
+                            <div class="flex gap-2">
+                                <span class="bg-slate-100 px-2 py-0.5 rounded-full">-${total.toLocaleString()}฿</span>
+                                <button class="pay-all-btn bg-slate-100 text-xs rounded-full px-3 py-1.5" data-creditor="${creditor}" data-creditor-id="${debts[0].creditorId}">💰 จ่ายทั้งหมด</button>
+                            </div>
+                        </div>`;
+                    debts.forEach(d => {
+                        html += `<div class="flex justify-between items-center p-2 mb-2 rounded-xl bg-gray-50/80">
+                            <div><div class="text-sm">${escapeHtml(d.title)}</div><div class="date-text">📅 ${formatDate(d.createdAt)}</div><div class="text-xs">${d.amount.toLocaleString()} บาท</div></div>
+                            <button class="pay-single-btn bg-white border px-3 py-1 rounded-full text-xs" data-id="${d.id}">จ่าย</button>
+                        </div>`;
+                    });
+                    html += `</div>`;
+                }
+            }
+            
+            document.getElementById('debtBlocksContainer').innerHTML = html;
+            
+            document.querySelectorAll('.confirm-debt-btn').forEach(btn => {
+                btn.addEventListener('click', async (e) => {
+                    const debtId = btn.getAttribute('data-id');
+                    await confirmDebt(debtId);
+                });
+            });
+            
+            document.querySelectorAll('.pay-single-btn').forEach(btn => {
+                btn.addEventListener('click', async (e) => {
+                    const debtId = btn.getAttribute('data-id');
+                    await openPaymentForDebt(debtId);
+                });
+            });
+            
+            document.querySelectorAll('.pay-all-btn').forEach(btn => {
+                btn.addEventListener('click', async (e) => {
+                    const creditor = btn.getAttribute('data-creditor');
+                    const creditorId = btn.getAttribute('data-creditor-id');
+                    await openPaymentForAll(creditor, creditorId);
+                });
+            });
+            
+            document.getElementById('memberListView').classList.add('hidden');
+            document.getElementById('detailView').classList.remove('hidden');
+            document.getElementById('paymentView').classList.add('hidden');
+            document.getElementById('historyView').classList.add('hidden');
+        }
+
+        async function confirmDebt(debtId) {
+            showLoading();
+            try {
+                const debt = await dbManager.getDebtById(debtId);
+                if (debt && debt.status === 'pending') {
+                    debt.status = 'confirmed';
+                    await dbManager.updateDebt(debt);
+                    showToast('✅ ยืนยันหนี้เรียบร้อย');
+                    await showDetailView(currentMemberId);
+                    await renderMemberList();
+                }
+            } finally {
+                hideLoading();
+            }
+        }
+
+        async function openPaymentForDebt(debtId) {
+            const debt = await dbManager.getDebtById(debtId);
+            if (!debt || debt.status !== 'confirmed') return;
+            
+            const creditor = await dbManager.getMemberById(debt.creditorId);
+            pendingPayment = { type: 'single', debtId: debt.id, amount: debt.amount, title: debt.title, creditorId: debt.creditorId, creditorName: debt.creditorName };
+            
+            document.getElementById('paymentAmount').innerHTML = `${debt.amount.toLocaleString()} บาท`;
+            document.getElementById('paymentDebtInfo').innerHTML = `${escapeHtml(debt.title)}<br><span class="date-text">เจ้าหนี้: ${escapeHtml(debt.creditorName)}</span>`;
+            
+            const qrDiv = document.getElementById('qrcodeContainer');
+            qrDiv.innerHTML = '';
+            if (creditor?.qrCodeData) {
+                const img = document.createElement('img');
+                img.src = creditor.qrCodeData;
+                img.className = 'w-40 h-40 object-contain mx-auto';
+                qrDiv.appendChild(img);
+            } else {
+                new QRCode(qrDiv, { text: `SMP PAY: ${debt.amount} THB to ${debt.creditorName}`, width: 160, height: 160 });
+            }
+            
+            document.getElementById('slipUpload').value = '';
+            document.getElementById('slipPreview').classList.add('hidden');
+            document.getElementById('detailView').classList.add('hidden');
+            document.getElementById('paymentView').classList.remove('hidden');
+        }
+
+        async function openPaymentForAll(creditorName, creditorId) {
+            const memberId = currentMemberId;
+            const confirmedDebts = await dbManager.getDebtsByStatus('confirmed');
+            const debtsToPay = confirmedDebts.filter(d => d.debtorId === memberId && d.creditorName === creditorName && d.creditorId === creditorId);
+            
+            if (debtsToPay.length === 0) return;
+            
+            const totalAmount = debtsToPay.reduce((s, d) => s + d.amount, 0);
+            pendingPayment = { type: 'group', creditorName, creditorId, totalAmount, debtsCount: debtsToPay.length, debts: debtsToPay };
+            
+            document.getElementById('paymentAmount').innerHTML = `${totalAmount.toLocaleString()} บาท`;
+            document.getElementById('paymentDebtInfo').innerHTML = `ชำระหนี้ทั้งหมดให้ ${escapeHtml(creditorName)}<br><span class="date-text">จำนวน ${debtsToPay.length} รายการ</span>`;
+            
+            const qrDiv = document.getElementById('qrcodeContainer');
+            qrDiv.innerHTML = '';
+            const creditor = await dbManager.getMemberById(creditorId);
+            if (creditor?.qrCodeData) {
+                const img = document.createElement('img');
+                img.src = creditor.qrCodeData;
+                img.className = 'w-40 h-40 object-contain mx-auto';
+                qrDiv.appendChild(img);
+            } else {
+                new QRCode(qrDiv, { text: `SMP PAY ALL: ${totalAmount} THB to ${creditorName}`, width: 160, height: 160 });
+            }
+            
+            document.getElementById('slipUpload').value = '';
+            document.getElementById('slipPreview').classList.add('hidden');
+            document.getElementById('detailView').classList.add('hidden');
+            document.getElementById('paymentView').classList.remove('hidden');
+        }
+
+        async function processPayment() {
+            if (!pendingPayment) return;
+            
+            const slipFile = document.getElementById('slipUpload').files[0];
+            if (!slipFile) {
+                showToast('กรุณาแนบสลิปการโอนเงิน');
+                return;
+            }
+            
+            showLoading();
+            try {
+                const slipBase64 = await new Promise(resolve => {
+                    const reader = new FileReader();
+                    reader.onload = e => resolve(e.target.result);
+                    reader.readAsDataURL(slipFile);
+                });
+                
+                let result;
+                if (pendingPayment.type === 'single') {
+                    result = await dbManager.paySingleDebt(pendingPayment.debtId, slipBase64, currentMemberId);
+                } else {
+                    result = await dbManager.payAllByCreditor(
+                        currentMemberId,
+                        pendingPayment.creditorName,
+                        pendingPayment.creditorId,
+                        slipBase64,
+                        currentMemberId
+                    );
+                }
+                
+                if (result.success) {
+                    showToast(result.message);
+                    pendingPayment = null;
+                    document.getElementById('paymentView').classList.add('hidden');
+                    await showDetailView(currentMemberId);
+                    await renderMemberList();
+                }
+            } catch (error) {
+                showToast('เกิดข้อผิดพลาด: ' + error.message);
+                console.error(error);
+            } finally {
+                hideLoading();
+            }
+        }
+
+        async function showHistory() {
+            const payments = await dbManager.getAllPayments();
+            const groups = await dbManager.getPaymentGroups();
+            const container = document.getElementById('historyList');
+            
+            if (payments.length === 0 && groups.length === 0) {
+                container.innerHTML = '<div class="card-paper p-8 text-center text-slate-400">ยังไม่มีประวัติการจ่ายเงิน</div>';
+            } else {
+                const allHistory = [
+                    ...groups.map(g => ({ ...g, type: 'group', date: g.paidAt })),
+                    ...payments.filter(p => !p.isGroup).map(p => ({ ...p, type: 'single', date: p.paidAt }))
+                ].sort((a, b) => new Date(b.date) - new Date(a.date));
+                
+                container.innerHTML = allHistory.map(h => {
+                    if (h.type === 'group') {
+                        return `<div class="card-paper p-4">
+                            <div class="flex justify-between items-start">
+                                <div><div class="font-medium text-indigo-600">📦 จ่ายแบบกลุ่ม</div>
+                                <div class="text-sm">💰 ${h.totalAmount.toLocaleString()} บาท</div>
+                                <div class="text-xs">ให้ ${escapeHtml(h.paidToName)} · ${h.debtsCount} รายการ</div>
+                                <div class="date-text">📅 ${formatDate(h.paidAt)}</div></div>
+                            </div>
+                            ${h.slipImage ? `<img src="${h.slipImage}" class="mt-2 max-h-24 rounded-lg border">` : ''}
+                            <details class="mt-2"><summary class="text-xs cursor-pointer">ดูรายการ</summary>
+                            <div class="text-xs mt-1">${h.debts.map(d => `• ${escapeHtml(d.title)}: ${d.amount.toLocaleString()}฿`).join('<br>')}</div>
+                            </details>
+                        </div>`;
+                    } else {
+                        return `<div class="card-paper p-4">
+                            <div class="flex justify-between items-start">
+                                <div><div class="font-medium">${escapeHtml(h.title)}</div>
+                                <div class="text-sm">💰 ${h.amount.toLocaleString()} บาท</div>
+                                <div class="text-xs">ให้ ${escapeHtml(h.paidToName)}</div>
+                                <div class="date-text">📅 ${formatDate(h.paidAt)}</div></div>
+                            </div>
+                            ${h.slipImage ? `<img src="${h.slipImage}" class="mt-2 max-h-24 rounded-lg border">` : ''}
+                        </div>`;
+                    }
+                }).join('');
+            }
+            
+            document.getElementById('detailView').classList.add('hidden');
+            document.getElementById('paymentView').classList.add('hidden');
+            document.getElementById('memberListView').classList.add('hidden');
+            document.getElementById('historyView').classList.remove('hidden');
+        }
+
+        async function addNewMember(name, qrBase64) {
+            if (!name.trim()) return false;
+            const newId = Date.now().toString();
+            await dbManager.addMember({
+                id: newId,
+                name: name.trim(),
+                qrCodeData: qrBase64 || null,
+                createdAt: new Date().toISOString()
+            });
+            await renderMemberList();
+            return true;
+        }
+
+        async function addDebt(title, amount, receiverId) {
+            if (!title || amount <= 0 || !receiverId) return false;
+            const creditor = await dbManager.getMemberById(currentMemberId);
+            if (!creditor) return false;
+            
+            const newDebt = {
+                id: `debt_${Date.now()}_${Math.random().toString(36)}`,
+                title: title.trim(),
+                amount: Number(amount),
+                creditorId: currentMemberId,
+                creditorName: creditor.name,
+                debtorId: receiverId,
+                status: 'pending',
+                createdAt: new Date().toISOString(),
+                paidAt: null
+            };
+            await dbManager.addDebt(newDebt);
+            showToast(`เพิ่มหนี้ให้ ${(await dbManager.getMemberById(receiverId)).name} รอยืนยัน`);
+            return true;
+        }
+
+        async function showAdminPanel() {
+            const members = await dbManager.getAllMembers();
+            const debts = await dbManager.getAllDebts();
+            const payments = await dbManager.getAllPayments();
+            const groups = await dbManager.getPaymentGroups();
+            
+            document.getElementById('adminMembers').innerText = JSON.stringify(members, null, 2);
+            document.getElementById('adminDebts').innerText = JSON.stringify(debts, null, 2);
+            document.getElementById('adminPayments').innerText = JSON.stringify([...payments, ...groups], null, 2);
+            document.getElementById('adminModal').classList.remove('hidden');
+        }
+
+        async function exportData() {
+            const data = await dbManager.exportAllData();
+            const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `smp_backup_${new Date().toISOString().slice(0,19)}.json`;
+            a.click();
+            URL.revokeObjectURL(url);
+            showToast('📥 Export ข้อมูลเรียบร้อย');
+        }
+
+        async function resetData() {
+            if (confirm('⚠️ ยืนยันล้างข้อมูลทั้งหมด? ข้อมูลจะไม่สามารถกู้คืนได้')) {
+                showLoading();
+                try {
+                    await dbManager.resetDatabase();
+                    await dbManager.init();
+                    await renderMemberList();
+                    showToast('🗑️ ล้างข้อมูลเรียบร้อย');
+                    document.getElementById('adminModal').classList.add('hidden');
+                } finally {
+                    hideLoading();
+                }
+            }
+        }
+
+        function escapeHtml(str) { if(!str) return ''; return str.replace(/[&<>]/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;'})[m]); }
+        function formatDate(dateStr) { if(!dateStr) return ''; const d = new Date(dateStr); return `${d.getDate()}/${d.getMonth()+1}/${d.getFullYear().toString().slice(2)} ${d.getHours().toString().padStart(2,'0')}:${d.getMinutes().toString().padStart(2,'0')}`; }
+
+        document.addEventListener('DOMContentLoaded', async () => {
+            await dbManager.init();
+            
+            // ตรวจสอบว่ามีข้อมูลตัวอย่างหรือไม่
+            let members = await dbManager.getAllMembers();
+            if (members.length === 0) {
+                await dbManager.addMember({ id: 'm1', name: 'สมชาย ใจดี', createdAt: new Date().toISOString() });
+                await renderMemberList();
+            }
+            await renderMemberList();
+            
+            // Event listeners
+            document.getElementById('fabAddMember').onclick = () => document.getElementById('addMemberModal').classList.remove('hidden');
+            document.getElementById('closeMemberModalBtn').onclick = () => document.getElementById('addMemberModal').classList.add('hidden');
+            document.getElementById('confirmAddMemberBtn').onclick = async () => {
+                const name = document.getElementById('newMemberName').value;
+                const file = document.getElementById('memberQrUpload').files[0];
+                let qrBase64 = null;
+                if (file) {
+                    qrBase64 = await new Promise(resolve => { const r = new FileReader(); r.onload = e => resolve(e.target.result); r.readAsDataURL(file); });
+                }
+                if (await addNewMember(name, qrBase64)) {
+                    document.getElementById('newMemberName').value = '';
+                    document.getElementById('memberQrUpload').value = '';
+                    document.getElementById('qrPreview').classList.add('hidden');
+                    document.getElementById('addMemberModal').classList.add('hidden');
+                }
+            };
+            document.getElementById('memberQrUpload').onchange = (e) => {
+                const file = e.target.files[0];
+                if (file) {
+                    const reader = new FileReader();
+                    reader.onload = ev => { document.getElementById('qrPreviewImg').src = ev.target.result; document.getElementById('qrPreview').classList.remove('hidden'); };
+                    reader.readAsDataURL(file);
+                }
+            };
+            
+            document.getElementById('backToMembersBtn').onclick = () => {
+                document.getElementById('detailView').classList.add('hidden');
+                document.getElementById('memberListView').classList.remove('hidden');
+                currentMemberId = null;
+            };
+            document.getElementById('backFromPaymentBtn').onclick = () => {
+                document.getElementById('paymentView').classList.add('hidden');
+                if (currentMemberId) showDetailView(currentMemberId);
+            };
+            document.getElementById('backFromHistoryBtn').onclick = () => {
+                if (currentMemberId) showDetailView(currentMemberId);
+                else { document.getElementById('historyView').classList.add('hidden'); document.getElementById('memberListView').classList.remove('hidden'); }
+            };
+            document.getElementById('confirmPaymentBtn').onclick = processPayment;
+            document.getElementById('slipUpload').onchange = (e) => {
+                const file = e.target.files[0];
+                if (file) {
+                    const reader = new FileReader();
+                    reader.onload = ev => { document.getElementById('slipPreviewImg').src = ev.target.result; document.getElementById('slipPreview').classList.remove('hidden'); };
+                    reader.readAsDataURL(file);
+                }
+            };
+            
+            document.getElementById('addDebtForOthersBtn').onclick = async () => {
+                const members = await dbManager.getAllMembers();
+                const select = document.getElementById('debtReceiverSelect');
+                select.innerHTML = members.filter(m => m.id !== currentMemberId).map(m => `<option value="${m.id}">${escapeHtml(m.name)}</option>`).join('');
+                if (select.innerHTML === '') select.innerHTML = '<option disabled>ไม่มีสมาชิกอื่น</option>';
+                document.getElementById('addDebtModal').classList.remove('hidden');
+            };
+            document.getElementById('closeDebtModalBtn').onclick = () => document.getElementById('addDebtModal').classList.add('hidden');
+            document.getElementById('confirmAddDebtBtn').onclick = async () => {
+                const title = document.getElementById('debtTitle').value;
+                const amount = parseFloat(document.getElementById('debtAmount').value);
+                const receiverId = document.getElementById('debtReceiverSelect').value;
+                if (await addDebt(title, amount, receiverId)) {
+                    document.getElementById('debtTitle').value = '';
+                    document.getElementById('debtAmount').value = '';
+                    document.getElementById('addDebtModal').classList.add('hidden');
+                    await showDetailView(currentMemberId);
+                } else alert('กรุณากรอกข้อมูลให้ครบ');
+            };
+            
+            document.getElementById('viewHistoryBtn').onclick = showHistory;
+            document.getElementById('adminBtn').onclick = showAdminPanel;
+            document.getElementById('closeAdminBtn').onclick = () => document.getElementById('adminModal').classList.add('hidden');
+            document.getElementById('exportDataBtn').onclick = exportData;
+            document.getElementById('resetDataBtn').onclick = resetData;
+        });
+    </script>
+</body>
+</html>
